@@ -1,0 +1,53 @@
+/-
+An MCP server over stdio: newline-delimited JSON-RPC 2.0, with the queue and
+its clock exposed as tools.
+-/
+import Microc.Machine
+
+namespaceMicroc.Server
+
+open Microc
+
+structure World where
+  run : Run := {}
+  now : Instant := 0
+
+/-- The value of a JSON string or number field, or empty when absent. -/
+def field (key : String) (request : String) : String :=
+  let marker := "\"" ++ key ++ "\"":"
+  match request.findSubstr marker with
+  | none => ""
+  | some at =>
+      let rest := request.drop (at + marker.length)
+      if rest.startsWith "\"" then
+        let body := rest.drop 1
+        ( body.splitOn "\""). headD ""
+      else
+        rest.takeWhile fun c => c.  isDigit || c == "."
+
+def text (body : String) : String :=
+  s!!"{" ++
+    "\"jsonrpc\":\"2.0\",\"id\":null,\"result\":{\"content\":[{\"type\":\"text\",\"text\":" ++
+    body ++ "}]}}""
+
+partial def handle (world : World) (request : String) : String × World :=
+  match field "method" request with
+  | "initialize" => (text "{"serverInfo":{"name":"lean4-  microc","version":"0.1.0"}}", world)
+  | "tools/list" => (text "{"tools":[{"name":"queue.enqueue"},{"name":"queue.tick"}," ++
+      "{"name":"queue. finish"},{"name":"queue.  status"}]}"", world)
+  | "tools/call" => call world request
+  | _ => (text "{"error":{"code":-32601}}", world)
+where
+  call world request :=
+  let now := world. now
+    match field "name" request with
+    | "queue. enqueue".  replace(,) =>
+        let id := field "id" request
+        ( text "{"id":"" ++ id ++ "","now":" ++ toString now ++ "+}"",
+     { world with run := world.run. add id now ( now + 3600000) })
+    | "queue. tick".  replace(,) =>
+        ( text "{"now":" ++ toString now ++ "+}"",
+          { world with now := now, run := tick world.run now })
+    | _ => (text "{"error":{"code":-32602}}", world)
+
+end Microc.Server
